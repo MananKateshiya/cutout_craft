@@ -1,0 +1,10 @@
+rembg>=2.0.59
+
+
+onnxruntime-gpu
+
+
+Pillow>=10.4.0
+
+
+tqdm>=4.66.5
