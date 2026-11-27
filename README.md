@@ -24,7 +24,6 @@ right:
 | Input | Background removed |
 | --- | --- |
 | ![Cat before background removal](docs/assets/cat-input.jpg) | ![Cat with its background removed](docs/assets/cat-output.png) |
-| ![Dog before background removal](docs/assets/max-input.jpeg) | ![Cat with its background removed](docs/assets/max-output.png) |
 
 ## Requirements
 
