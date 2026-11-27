@@ -437,6 +437,14 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         help="Number of concurrent worker threads for batch processing.",
     )
     parser.add_argument(
+        "--gpu",
+        action="store_true",
+        help=(
+            "Use the CUDA execution provider instead of CPU "
+            "(requires compatible CUDA and cuDNN libraries)."
+        ),
+    )
+    parser.add_argument(
         "--alpha-matting",
         action="store_true",
         help="Enable alpha matting for fine edge refinement (e.g., hair/fur). Slower and modifies edge RGB.",
@@ -446,11 +454,19 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Apply morphological post-processing to smooth the segmentation mask boundaries.",
     )
-    parser.add_argument(
+    output_group = parser.add_mutually_exclusive_group()
+    output_group.add_argument(
         "--skip-existing",
-        action="store_true",
-        help="Skip processing images whose target PNG already exists in the output directory.",
+        dest="overwrite",
+        action="store_false",
+        help="Keep existing output PNGs unchanged (default).",
     )
+    output_group.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace output PNGs that already exist.",
+    )
+    parser.set_defaults(overwrite=False)
     parser.add_argument(
         "--compress-level",
         type=int,
@@ -528,7 +544,7 @@ def validate_environment_and_args(args: argparse.Namespace) -> ProcessingConfig:
         workers=args.workers,
         alpha_matting=bool(args.alpha_matting),
         post_process_mask=bool(args.post_process_mask),
-        overwrite=not bool(args.skip_existing),
+        overwrite=bool(args.overwrite),
         png_compress_level=args.compress_level,
     )
 
@@ -593,30 +609,6 @@ def main(argv: list[str] | None = None) -> int:
         print("\n✨ CutoutCraft by MananKateshiya", file=sys.stderr)
         return 0
 
-    logger.info("Found %d image(s) to process.", total_files)
-    logger.info(
-        "Initializing segmentation model '%s' (first run may download model weights)...",
-        config.model_name,
-    )
-
-    try:
-        model_init_start = time.perf_counter()
-        session: BaseSession = new_session(model_name=config.model_name)
-        logger.info(
-            "Model '%s' loaded successfully in %.2fs.",
-            config.model_name,
-            time.perf_counter() - model_init_start,
-        )
-    except Exception as exc:
-        logger.error(
-            "Failed to initialize model '%s': %s\n%s",
-            config.model_name,
-            exc,
-            traceback.format_exc(),
-        )
-        return 1
-
-    # Pre-compute output paths and resolve same-stem collisions (e.g., cat.jpg + cat.png)
     collision_map: dict[Path, int] = {}
     task_pairs: list[tuple[Path, Path]] = [
         (
@@ -632,6 +624,65 @@ def main(argv: list[str] | None = None) -> int:
         for src in source_files
     ]
 
+    skipped_count = 0
+    if not config.overwrite:
+        pending_pairs = []
+        for src_path, dst_path in task_pairs:
+            if dst_path.exists():
+                skipped_count += 1
+                logger.info("Skipping existing output: %s", dst_path)
+            else:
+                pending_pairs.append((src_path, dst_path))
+        task_pairs = pending_pairs
+
+    if not task_pairs:
+        print_summary(
+            total_found=total_files,
+            succeeded=0,
+            skipped=skipped_count,
+            failed=[],
+            total_Wall_time=0.0,
+            output_dir=config.output_dir,
+        )
+        print("\n✨ CutoutCraft by MananKateshiya", file=sys.stderr)
+        return 0
+
+    logger.info(
+        "Found %d image(s) to process; skipped %d existing output(s).",
+        len(task_pairs),
+        skipped_count,
+    )
+    logger.info(
+        "Initializing segmentation model '%s' (first run may download model weights)...",
+        config.model_name,
+    )
+
+    try:
+        model_init_start = time.perf_counter()
+        providers = (
+            ["CUDAExecutionProvider", "CPUExecutionProvider"]
+            if args.gpu
+            else ["CPUExecutionProvider"]
+        )
+        session: BaseSession = new_session(
+            model_name=config.model_name,
+            providers=providers,
+        )
+        logger.info(
+            "Model '%s' loaded successfully with %s in %.2fs.",
+            config.model_name,
+            "GPU" if args.gpu else "CPU",
+            time.perf_counter() - model_init_start,
+        )
+    except Exception as exc:
+        logger.error(
+            "Failed to initialize model '%s': %s\n%s",
+            config.model_name,
+            exc,
+            traceback.format_exc(),
+        )
+        return 1
+
     logger.info(
         "Starting batch inference with %d concurrent worker(s)...",
         config.workers,
@@ -639,7 +690,6 @@ def main(argv: list[str] | None = None) -> int:
 
     batch_start_time = time.perf_counter()
     succeeded_count = 0
-    skipped_count = 0
     failed_results: list[TaskResult] = []
 
     with logging_redirect_tqdm(loggers=[logger]):
@@ -656,7 +706,7 @@ def main(argv: list[str] | None = None) -> int:
             }
 
             with tqdm(
-                total=total_files,
+                total=len(task_pairs),
                 desc="Removing Backgrounds",
                 unit="img",
                 dynamic_ncols=True,

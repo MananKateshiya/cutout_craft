@@ -16,14 +16,25 @@ transparent RGBA PNG files.
 - Adjust worker count, PNG compression, and mask refinement options.
 - Skip outputs that already exist and optionally write detailed logs.
 
+## Example
+
+The input photo on the left becomes a PNG with a transparent background on the
+right:
+
+| Input | Background removed |
+| --- | --- |
+| ![Cat before background removal](docs/assets/cat-input.jpg) | ![Cat with its background removed](docs/assets/cat-output.png) |
+| ![Dog before background removal](docs/assets/max-input.jpeg) | ![Cat with its background removed](docs/assets/max-output.png) |
+
 ## Requirements
 
 - Python 3.11 through 3.14.
 - The project dependencies listed in `pyproject.toml`, including Pillow,
-  rembg, ONNX Runtime GPU, and tqdm.
+  rembg, ONNX Runtime, and tqdm.
 
->If you're using an iPhone, convert your HEIC photos to another lossless format
-with my [HEIC Image Converter](https://github.com/MananKateshiya/heic-image-converter).
+> [!NOTE]
+> If you're using an iPhone, convert your HEIC photos to another lossless format
+> with my [HEIC Image Converter](https://github.com/MananKateshiya/heic-image-converter).
 
 ## Installation
 
@@ -110,12 +121,18 @@ Existing `U2NET_HOME` configurations are also honored.
 | `-r`, `--recursive` | Include images in nested directories and mirror their folder structure. |
 | `-m`, `--model` | Segmentation model to use; defaults to `silueta`. |
 | `-w`, `--workers` | Number of concurrent workers. |
+| `--gpu` | Use NVIDIA CUDA instead of CPU; requires compatible CUDA and cuDNN libraries. CPU is the default. |
 | `--alpha-matting` | Refine fine edges, such as hair or fur. |
 | `--post-process-mask` | Apply mask boundary post-processing. |
-| `--skip-existing` | Leave existing output files unchanged. |
+| `--skip-existing` | Leave existing output files unchanged (the default). |
+| `--overwrite` | Replace existing output files instead of skipping them. |
 | `--compress-level` | Lossless PNG compression level from 0 to 9. |
 | `--log-file` | Optional path for detailed logs. |
 | `-v`, `--verbose` | Enable debug logging. |
+
+CPU inference is used by default to avoid attempting CUDA when its runtime
+libraries are unavailable. Add `--gpu` to request NVIDIA GPU inference; install
+the CUDA and cuDNN versions required by your ONNX Runtime build first.
 
 ## License
 
